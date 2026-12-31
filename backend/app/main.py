@@ -1,7 +1,10 @@
 import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
 from passlib.context import CryptContext
@@ -40,8 +43,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
 @app.get("/")
 def home():
+    if FRONTEND_DIST.is_dir():
+        return FileResponse(FRONTEND_DIST / "index.html")
     return {"message": "Northwind Store API çalışıyor."}
 
 @app.post("/api/auth/register", response_model=UserResponse)
@@ -159,3 +166,17 @@ def delete_category(category_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Kategori bulunamadı.")
     db.delete(category)
     db.commit()
+
+if FRONTEND_DIST.is_dir():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_frontend(full_path: str):
+        if full_path.startswith("api/") or full_path == "api":
+            raise HTTPException(status_code=404, detail="Bulunamadı.")
+        file_path = (FRONTEND_DIST / full_path).resolve()
+        if full_path and file_path.is_file() and FRONTEND_DIST in file_path.parents:
+            return FileResponse(file_path)
+        return FileResponse(FRONTEND_DIST / "index.html")
